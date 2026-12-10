@@ -271,18 +271,26 @@
     }
   }
 
-  const displayTitles = [...document.querySelectorAll('[data-villula]')];
-  const displayText = displayTitles.map(title => title.dataset.villula).join(' ');
-  document.fonts?.load('400 1em Villula', displayText).then(faces => {
-    if (!faces.length) return;
-    for (const title of displayTitles) {
-      title.setAttribute('aria-label', title.textContent);
-      title.textContent = title.dataset.villula;
-      title.classList.add('villula');
+  async function applyDisplayFont() {
+    const titles = [...document.querySelectorAll('[data-villula]')];
+    const text = titles.map(title => title.dataset.villula).join(' ');
+    try {
+      const faces = await document.fonts?.load('400 1em Villula', text);
+      if (!faces?.length) return;
+      for (const title of titles) {
+        title.setAttribute('aria-label', title.textContent);
+        title.textContent = title.dataset.villula;
+        title.classList.add('villula');
+      }
+    } catch {
+      // Keep readable headings when the display font fails to load.
     }
-  }).catch(() => {
-    // Keep readable headings when the display font fails to load.
-  });
+  }
+
+  const typography = byId('marathon-typography');
+  // WebKit can run app.js while the font stylesheet is still loading.
+  if (typography?.sheet) applyDisplayFont();
+  else typography?.addEventListener('load', applyDisplayFont, { once: true });
 
   for (const node of document.querySelectorAll('[data-icon]')) paintIcon(node, node.dataset.icon);
   for (const button of navigation) button.addEventListener('click', () => showScreen(button.dataset.screen));
