@@ -14,23 +14,32 @@
 <body>
   <main class="shell">
     <section id="games" aria-labelledby="games-title">
-      <header class="hero"><h1 id="games-title">Марафон<br>кураторов</h1></header>
-      <p class="links-status" id="links-status" hidden>Ссылки на игры пока не добавлены.</p>
+      <header class="hero games-hero">
+        <h1 id="games-title">Марафон кураторов</h1>
+      </header>
+      <section id="countdown" class="countdown" aria-labelledby="countdown-label" hidden>
+        <h2 id="countdown-label"></h2>
+        <div id="countdown-value" class="countdown-value" role="timer" aria-live="off">
+          <span class="timer-visual" aria-hidden="true"><span data-unit></span><i>:</i><span data-unit></span><i>:</i><span data-unit></span><i>:</i><span data-unit></span></span>
+          <span id="countdown-description" class="sr-only"></span>
+        </div>
+      </section>
       <div id="game-list" class="game-list"></div>
     </section>
     <section id="ranking" aria-labelledby="ranking-title" hidden>
       <header class="hero rank-hero"><h1 id="ranking-title">Рейтинг</h1></header>
-      <div class="ranking-tools">
-        <label for="game-select">Игра</label>
-        <div class="ranking-actions">
-          <select id="game-select"></select>
-          <button type="button" class="refresh" id="refresh">Обновить</button>
+      <div class="ranking-actions">
+        <div class="mission-picker">
+          <div class="mission-choice" aria-hidden="true">
+            <span id="selected-cover"></span>
+            <span class="mission-copy"><span id="selected-number" class="mission-number"></span><strong id="selected-title"></strong></span>
+            <span data-icon="down"></span>
+          </div>
+          <select id="game-select" aria-label="Выбрать миссию"></select>
         </div>
+        <button type="button" class="refresh" id="refresh" aria-label="Обновить рейтинг" title="Обновить рейтинг"><span data-icon="refresh" aria-hidden="true"></span></button>
       </div>
-      <div class="status-line">
-        <p id="status" role="status" aria-live="polite"></p>
-        <p id="updated" hidden>Обновлено <time id="updated-time"></time></p>
-      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
       <section id="podium-section" aria-label="Первые места рейтинга" hidden>
         <div id="podium" class="podium"></div>
       </section>
@@ -44,8 +53,8 @@
     </section>
   </main>
   <nav class="bottom-nav" aria-label="Разделы марафона">
-    <button type="button" data-screen="games" aria-controls="games" aria-current="page"><span class="nav-icon games-icon" aria-hidden="true"></span>Игры</button>
-    <button type="button" data-screen="ranking" aria-controls="ranking"><span class="nav-icon ranking-icon" aria-hidden="true"></span>Рейтинг</button>
+    <button type="button" data-screen="games" aria-controls="games" aria-current="page"><span data-icon="gamepad" aria-hidden="true"></span>Игры</button>
+    <button type="button" data-screen="ranking" aria-controls="ranking"><span data-icon="trophy" aria-hidden="true"></span>Рейтинг</button>
   </nav>
 </body>
 </html>

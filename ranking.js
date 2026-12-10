@@ -48,5 +48,29 @@
     return { rows, updatedAt: Number.isFinite(updatedAt) ? updatedAt : null };
   }
 
-  return { httpsUrl, buildRequest, parseRanking };
+  function countdownState(marathon, now) {
+    const start = Date.parse(marathon?.startsAt);
+    const end = Date.parse(marathon?.endsAt);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return null;
+    if (now >= end) return { label: 'Марафон завершён' };
+    const before = now < start;
+    const seconds = Math.ceil(((before ? start : end) - now) / 1000);
+    const parts = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24,
+      Math.floor(seconds / 60) % 60, seconds % 60].map(value => String(value).padStart(2, '0'));
+    return { label: before ? 'До старта марафона' : 'До конца марафона', parts };
+  }
+
+  function missionAvailability(marathon, opensAt, now) {
+    const start = Date.parse(marathon?.startsAt);
+    const end = Date.parse(marathon?.endsAt);
+    const opening = Math.max(start, Date.parse(opensAt));
+    if (!Number.isFinite(opening) || !Number.isFinite(end) || opening >= end) {
+      return { state: 'locked', opening: null, canRank: false };
+    }
+    const canRank = now >= opening;
+    const state = now >= end ? 'ended' : canRank ? 'open' : 'locked';
+    return { state, opening, canRank };
+  }
+
+  return { httpsUrl, buildRequest, parseRanking, countdownState, missionAvailability };
 });

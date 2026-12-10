@@ -2,7 +2,7 @@
   'use strict';
 
   const config = window.MARATHON_CONFIG;
-  const { buildRequest, parseRanking, httpsUrl } = window.MarathonRanking;
+  const { buildRequest, parseRanking, httpsUrl, countdownState, missionAvailability } = window.MarathonRanking;
   const preview = document.documentElement.dataset.mode === 'preview';
   const byId = id => document.getElementById(id);
   const screens = ['games', 'ranking'];
@@ -11,15 +11,34 @@
   const refresh = byId('refresh');
   const status = byId('status');
   const rankSection = byId('ranking');
-  const noLaunchLinks = !config.games.some(game => httpsUrl(game.launchUrl));
   const scoreFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
-  const dateFormat = new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-  });
+  const snapshots = new Map();
+  const telegram = window.Telegram?.WebApp;
+  const refreshInterval = 60_000;
   let activeScreen = 'games';
   let request;
-  let shownGame;
-  let lastSnapshot;
+  let pending = false;
+  let poll;
+  let focused = true;
+  let scheduleKey;
+  const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
+  const timeZone = config.marathon.timeZone;
+  const openingDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone });
+  const openingTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone });
+
+  const icons = {
+    trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H3v2a4 4 0 0 0 5 4m9-6h4v2a4 4 0 0 1-5 4m-4 2v5m-4 1h8"/>',
+    gamepad: '<path d="M7 7h10a3 3 0 0 1 3 2.5l1 5a2 2 0 0 1-3.4 1.8L15 14H9l-2.6 2.3A2 2 0 0 1 3 14.5l1-5A3 3 0 0 1 7 7Z"/><path d="M7 9v4M5 11h4m6-1h.01m3 2h.01"/>',
+    right: '<path d="m9 6 6 6-6 6"/>',
+    lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    refresh: '<path d="M20 6v5h-5m5 0a8 8 0 1 0-2 6"/>',
+    snow: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4m13 9-4 1 1 4M4 14l4 1-1 4m13-9-4-1 1-4"/>',
+    team: '<circle cx="9" cy="8" r="3"/><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-14a3 3 0 0 1 0 6m5 8v-2a4 4 0 0 0-3-4"/>',
+    knowledge: '<path d="M12 6C9 4 6 4 3 5v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v13"/>',
+    secret: '<path d="M12 3 4 6v5c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-3Z"/><circle cx="12" cy="10" r="1"/><path d="M12 11v3"/>',
+    beyond: '<circle cx="12" cy="12" r="8"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
+  };
 
   function textNode(tag, text, className) {
     const element = document.createElement(tag);
@@ -28,33 +47,98 @@
     return element;
   }
 
-  function gameCard(game) {
-    const card = document.createElement('article');
-    card.className = 'game-card';
-    card.dataset.game = game.key;
-    card.append(textNode('h2', game.title));
-    const url = httpsUrl(game.launchUrl);
-    if (url) {
-      const launch = textNode('a', 'Начать игру', 'launch');
-      launch.href = url.href;
-      launch.target = '_blank';
-      launch.rel = 'noopener noreferrer';
-      card.append(launch);
-    } else {
-      const launch = textNode('button', 'Начать игру', 'launch');
-      launch.type = 'button';
-      launch.disabled = true;
-      card.append(launch);
-      if (noLaunchLinks) {
-        launch.setAttribute('aria-describedby', 'links-status');
-      } else {
-        const hint = textNode('span', 'Ссылка пока недоступна', 'link-hint');
-        hint.id = `link-${game.key}`;
-        launch.setAttribute('aria-describedby', hint.id);
-        card.append(hint);
-      }
+  function paintIcon(node, name) {
+    node.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? ''}</svg>`;
+  }
+
+  function cover(game) {
+    const element = document.createElement('span');
+    element.className = 'cover';
+    element.dataset.game = game.key;
+    element.setAttribute('aria-hidden', 'true');
+    paintIcon(element, game.key);
+    if (/^assets\/images\/mission-0[1-5]\.webp$/.test(game.cover ?? '')) {
+      const image = new Image();
+      image.alt = '';
+      image.addEventListener('load', () => element.replaceChildren(image), { once: true });
+      image.src = game.cover;
     }
+    return element;
+  }
+
+  const missionLabel = index => `Миссия ${String(index + 1).padStart(2, '0')}`;
+
+  function gameCard(game, index, availability) {
+    const url = availability.state === 'open' ? httpsUrl(game.launchUrl) : null;
+    const card = document.createElement(url ? 'a' : 'article');
+    card.className = 'game-card';
+    card.dataset.availability = availability.state;
+    if (availability.state !== 'open') card.setAttribute('aria-disabled', 'true');
+    if (url) {
+      card.href = url.href;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer';
+    }
+    const copy = document.createElement('div');
+    copy.className = 'mission-copy';
+    copy.append(textNode('span', missionLabel(index), 'mission-number'), textNode('h2', game.title));
+    const arrow = document.createElement('span');
+    arrow.className = 'card-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    if (availability.state === 'locked' && availability.opening !== null) {
+      const opens = new Date(availability.opening);
+      copy.append(textNode('span', `Откроется ${openingDate.format(opens)} в ${openingTime.format(opens)}`, 'opening-label'));
+    }
+    paintIcon(arrow, availability.state === 'open' ? 'right' : 'lock');
+    card.append(cover(game), copy, arrow);
     return card;
+  }
+
+  function updateSelected() {
+    const index = config.games.findIndex(game => game.key === selection.value);
+    const game = config.games[index];
+    if (!game) {
+      byId('selected-cover').replaceChildren();
+      byId('selected-number').textContent = '';
+      byId('selected-title').textContent = 'Миссии пока закрыты';
+      return;
+    }
+    byId('selected-cover').replaceChildren(cover(game));
+    byId('selected-number').textContent = missionLabel(index);
+    byId('selected-title').textContent = game.title;
+  }
+
+  function updateCountdown(now) {
+    const state = countdownState(config.marathon, now);
+    byId('countdown').hidden = !state;
+    if (!state) return;
+    byId('countdown-label').textContent = state.label;
+    byId('countdown-value').hidden = !state.parts;
+    if (!state.parts) return;
+    document.querySelectorAll('[data-unit]').forEach((node, i) => { node.textContent = state.parts[i]; });
+    const [day, hour, minute, second] = state.parts;
+    byId('countdown-description').textContent =
+      `Дни: ${Number(day)}, часы: ${Number(hour)}, минуты: ${Number(minute)}, секунды: ${Number(second)}`;
+  }
+
+  function tick() {
+    const now = preview ? window.MarathonPreview.now() : Date.now();
+    updateCountdown(now);
+    const availability = config.games.map(game => missionAvailability(config.marathon, game.opensAt, now));
+    const key = availability.map(item => `${item.state}:${item.canRank}`).join(',');
+    if (key === scheduleKey) return;
+    scheduleKey = key;
+    byId('game-list').replaceChildren(...config.games.map((game, index) => gameCard(game, index, availability[index])));
+
+    const previous = selection.value;
+    const options = config.games.flatMap((game, index) => availability[index].canRank
+      ? [new Option(missionLabel(index) + ' · ' + game.title, game.key)] : []);
+    selection.replaceChildren(...options);
+    selection.disabled = options.length === 0;
+    if (selection.disabled) refresh.disabled = true;
+    if (options.some(option => option.value === previous)) selection.value = previous;
+    if (activeScreen === 'ranking' && previous !== selection.value) showSelection();
+    else updateSelected();
   }
 
   function showScreen(name) {
@@ -66,18 +150,16 @@
       else button.removeAttribute('aria-current');
     }
     window.scrollTo(0, 0);
-    if (name === 'ranking') loadRanking();
-    else {
-      request?.abort();
-      request = null;
-    }
+    if (name === 'ranking') showSelection();
+    updatePolling(false);
   }
 
   function medalRow(row) {
     const card = document.createElement('article');
     card.className = 'medal-card';
     card.dataset.place = row.place;
-    const medal = textNode('span', String(row.place), 'medal');
+    const medal = textNode('span', medals[row.place] ?? String(row.place), 'medal');
+    medal.setAttribute('role', 'img');
     medal.setAttribute('aria-label', `Место ${row.place}`);
     card.append(medal, textNode('p', row.name, 'leader-name'),
       textNode('strong', scoreFormat.format(row.score), 'leader-score'));
@@ -93,7 +175,6 @@
   }
 
   function render(snapshot) {
-    lastSnapshot = snapshot;
     const rows = snapshot?.rows ?? [];
     const podium = byId('podium');
     podium.dataset.count = String(Math.min(rows.length, 3));
@@ -101,35 +182,60 @@
     byId('ranking-rows').replaceChildren(...rows.map(tableRow));
     byId('podium-section').hidden = !rows.length;
     byId('table-section').hidden = !rows.length;
-    byId('updated').hidden = snapshot?.updatedAt == null;
-    if (snapshot?.updatedAt != null) {
-      byId('updated-time').dateTime = new Date(snapshot.updatedAt).toISOString();
-      byId('updated-time').textContent = dateFormat.format(snapshot.updatedAt);
+  }
+
+  function canRefresh() {
+    return activeScreen === 'ranking' && focused && !document.hidden && telegram?.isActive !== false;
+  }
+
+  function showSelection() {
+    updateSelected();
+    render(snapshots.get(selection.value));
+    status.textContent = selection.disabled ? 'Рейтинг появится после открытия первой миссии.' : '';
+    loadRanking();
+  }
+
+  function updatePolling(refreshNow = true) {
+    clearInterval(poll);
+    if (!canRefresh()) {
+      pending = false;
+      request?.controller.abort();
+      return;
     }
+    if (refreshNow) loadRanking();
+    poll = setInterval(() => loadRanking(), refreshInterval);
   }
 
   async function loadRanking() {
-    request?.abort();
-    request = null;
+    if (!canRefresh() || selection.disabled) {
+      if (selection.disabled) request?.controller.abort();
+      return;
+    }
     const selected = config.games.find(game => game.key === selection.value);
     const game = preview && selected ? { ...selected, maxScore: selected.maxScore ?? 30 } : selected;
-    if (game?.key !== shownGame) {
-      shownGame = game?.key;
-      render(null);
+    if (request) {
+      if (request.key !== game?.key || request.controller.signal.aborted) {
+        pending = true;
+        request.controller.abort();
+      }
+      return;
     }
     const url = buildRequest(config.apiUrl, game);
     if (!url) {
       refresh.disabled = true;
-      rankSection.setAttribute('aria-busy', 'false');
-      status.textContent = 'Рейтинг этой игры пока не подключён.';
+      status.textContent = 'Рейтинг этой миссии пока не подключён.';
       return;
     }
 
     const controller = new AbortController();
-    request = controller;
+    request = { key: game.key, controller };
     refresh.disabled = true;
-    rankSection.setAttribute('aria-busy', 'true');
-    status.textContent = lastSnapshot ? 'Обновляем рейтинг…' : 'Загружаем рейтинг…';
+    const previous = snapshots.get(game.key);
+    if (!previous) {
+      rankSection.setAttribute('aria-busy', 'true');
+      status.textContent = 'Загружаем рейтинг…';
+    }
+    const isCurrent = () => canRefresh() && selection.value === game.key && !pending;
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
       let payload;
@@ -140,37 +246,51 @@
         if (!response.ok) throw new Error('Ranking request failed');
         payload = await response.json();
         if (payload?.error?.code === 'RATE_LIMITED') {
-          if (request === controller) status.textContent = 'Слишком много запросов. Попробуй чуть позже.';
+          if (isCurrent()) status.textContent = 'Слишком много запросов. Попробуй чуть позже.';
           return;
         }
       }
-      if (request !== controller || activeScreen !== 'ranking') return;
+      if (!isCurrent() || controller.signal.aborted) return;
       const snapshot = parseRanking(payload, game);
+      snapshots.set(game.key, snapshot);
       render(snapshot);
       status.textContent = snapshot.rows.length ? '' : 'Зачётных результатов пока нет.';
     } catch {
-      if (request !== controller || activeScreen !== 'ranking') return;
-      status.textContent = lastSnapshot
+      if (!isCurrent()) return;
+      status.textContent = previous
         ? 'Обновление недоступно. Показан сохранённый рейтинг.'
         : 'Не удалось загрузить рейтинг. Попробуй обновить.';
     } finally {
       clearTimeout(timer);
-      if (request === controller) {
-        request = null;
-        refresh.disabled = false;
-        rankSection.setAttribute('aria-busy', 'false');
-      }
+      request = null;
+      rankSection.setAttribute('aria-busy', 'false');
+      if (pending) {
+        pending = false;
+        loadRanking();
+      } else refresh.disabled = selection.disabled;
     }
   }
 
-  byId('links-status').hidden = !noLaunchLinks;
-  byId('game-list').replaceChildren(...config.games.map(gameCard));
-  for (const game of config.games) {
-    const option = textNode('option', game.title);
-    option.value = game.key;
-    selection.append(option);
-  }
+  for (const node of document.querySelectorAll('[data-icon]')) paintIcon(node, node.dataset.icon);
   for (const button of navigation) button.addEventListener('click', () => showScreen(button.dataset.screen));
-  selection.addEventListener('change', loadRanking);
-  refresh.addEventListener('click', loadRanking);
+  selection.addEventListener('change', showSelection);
+  refresh.addEventListener('click', () => loadRanking());
+  document.addEventListener('visibilitychange', () => {
+    tick();
+    updatePolling();
+  });
+  window.addEventListener('focus', () => {
+    focused = true;
+    tick();
+    updatePolling();
+  });
+  window.addEventListener('blur', () => {
+    focused = false;
+    updatePolling(false);
+  });
+  telegram?.onEvent?.('activated', () => updatePolling());
+  telegram?.onEvent?.('deactivated', () => updatePolling(false));
+  if (preview) byId('preview-day').addEventListener('change', tick);
+  tick();
+  setInterval(tick, 1000);
 })();
