@@ -38,12 +38,12 @@ svg { inline-size: 100%; block-size: 100%; display: block; }
     calc(98px + var(--safe-bottom)) calc(14px + var(--safe-left));
 }
 .hero { margin-bottom: 15px; }
-.table-panel h2 {
+.hero h1, .table-panel h2 {
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: -.025em;
 }
-.hero h1 {
+.hero h1.villula {
   font-family: var(--display-font);
   font-weight: 400;
   line-height: 1;

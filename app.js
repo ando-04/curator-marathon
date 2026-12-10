@@ -271,6 +271,19 @@
     }
   }
 
+  const displayTitles = [...document.querySelectorAll('[data-villula]')];
+  const displayText = displayTitles.map(title => title.dataset.villula).join(' ');
+  document.fonts?.load('400 1em Villula', displayText).then(faces => {
+    if (!faces.length) return;
+    for (const title of displayTitles) {
+      title.setAttribute('aria-label', title.textContent);
+      title.textContent = title.dataset.villula;
+      title.classList.add('villula');
+    }
+  }).catch(() => {
+    // Keep readable headings when the display font fails to load.
+  });
+
   for (const node of document.querySelectorAll('[data-icon]')) paintIcon(node, node.dataset.icon);
   for (const button of navigation) button.addEventListener('click', () => showScreen(button.dataset.screen));
   selection.addEventListener('change', showSelection);
