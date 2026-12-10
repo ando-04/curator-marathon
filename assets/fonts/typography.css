@@ -1,0 +1,32 @@
+@font-face {
+  font-family: Villula;
+  src: url("Villula-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Euclid Circular B";
+  src: url("EuclidCircularB-Regular-WebXL.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Euclid Circular B";
+  src: url("EuclidCircularB-Medium-WebXL.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Euclid Circular B";
+  src: url("EuclidCircularB-Bold-WebXL.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+:root {
+  --display-font: Villula, Georgia, "Times New Roman", serif;
+  --body-font: "Euclid Circular B", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
