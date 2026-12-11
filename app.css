@@ -162,6 +162,8 @@ a.game-card .card-arrow { color: var(--active); }
   border-radius: 11px;
   background: var(--panel);
 }
+.mission-choice #selected-cover:empty { display: none; }
+.mission-choice #selected-cover:empty + .mission-copy { grid-column: 1 / 3; }
 .mission-choice [data-icon] { color: var(--muted); }
 .mission-choice .cover svg { width: 16px; }
 .mission-picker select { position: absolute; inset: 0; inline-size: 100%; opacity: 0; cursor: pointer; }
