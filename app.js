@@ -2,6 +2,7 @@
   'use strict';
 
   const config = window.MARATHON_CONFIG;
+  document.title = `${config.marathon.title} — Марафон кураторов`;
   const { buildRequest, parseRanking, httpsUrl, countdownState, missionAvailability } = window.MarathonRanking;
   const preview = document.documentElement.dataset.mode === 'preview';
   const byId = id => document.getElementById(id);
@@ -300,6 +301,11 @@
     tick();
     updatePolling();
   });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    tick();
+    updatePolling();
+  });
   window.addEventListener('focus', () => {
     focused = true;
     tick();
@@ -309,7 +315,10 @@
     focused = false;
     updatePolling(false);
   });
-  telegram?.onEvent?.('activated', () => updatePolling());
+  telegram?.onEvent?.('activated', () => {
+    tick();
+    updatePolling();
+  });
   telegram?.onEvent?.('deactivated', () => updatePolling(false));
   if (preview) byId('preview-day').addEventListener('change', tick);
   tick();

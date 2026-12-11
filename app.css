@@ -99,7 +99,7 @@ a.game-card:hover { background: var(--accent-panel); }
   display: grid;
   place-items: center;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: 7px;
   background: #204840;
@@ -110,7 +110,7 @@ a.game-card:hover { background: var(--accent-panel); }
 .cover[data-game="secret"] { background: #40374A; color: #DBCAE5; }
 .cover[data-game="beyond"] { background: #493C2B; color: #EAC99F; }
 .cover svg { inline-size: clamp(17px, 5vw, 25px); block-size: auto; }
-.cover img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.cover img { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
 .mission-copy { min-width: 0; }
 .mission-number {
   display: block;
@@ -153,7 +153,7 @@ a.game-card .card-arrow { color: var(--active); }
 .mission-picker { position: relative; flex: 1; min-inline-size: 0; }
 .mission-choice {
   display: grid;
-  grid-template-columns: 39px minmax(0, 1fr) 15px;
+  grid-template-columns: 48px minmax(0, 1fr) 15px;
   align-items: center;
   gap: 7px;
   min-height: 48px;
