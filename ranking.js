@@ -48,6 +48,72 @@
     return { rows, updatedAt: Number.isFinite(updatedAt) ? updatedAt : null };
   }
 
+  function retryPause(delay, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, delay);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  async function fetchRanking(url, signal, { fetcher = fetch, pause = retryPause, random = Math.random,
+    timeout = 8000 } = {}) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (signal.aborted) throw signal.reason;
+      const controller = new AbortController();
+      const onAbort = () => controller.abort();
+      signal.addEventListener('abort', onAbort, { once: true });
+      const timer = setTimeout(onAbort, timeout);
+      let payload;
+      let retry = false;
+      try {
+        const response = await fetcher(url, { signal: controller.signal, credentials: 'omit', cache: 'no-store' });
+        if (signal.aborted) throw signal.reason;
+        if (response.status === 429) return { error: { code: 'RATE_LIMITED' } };
+        if (!response.ok) {
+          retry = [408, 500, 502, 503, 504].includes(response.status);
+        } else {
+          payload = await response.json();
+          retry = payload?.error?.code === 'INTERNAL_ERROR';
+        }
+      } catch (error) {
+        // An attempt timeout can be retried. Leaving the view cancels the whole sequence.
+        if (signal.aborted) throw signal.reason;
+        if (!(error instanceof TypeError) && !controller.signal.aborted) throw error;
+        retry = true;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onAbort);
+      }
+      if (!retry || attempt === 2) {
+        if (payload) return payload;
+        throw new Error('Ranking request failed');
+      }
+      await pause(750 * 2 ** attempt * (0.5 + random()), signal);
+    }
+  }
+
+  function rankingPollDelay(interval = 60_000, random = Math.random) {
+    return Math.round(interval * (0.85 + 0.3 * random()));
+  }
+
+  function shouldKeepRanking(previous, next, syncStatus) {
+    return !!previous && ((Number.isFinite(previous.updatedAt) && Number.isFinite(next.updatedAt)
+      && next.updatedAt < previous.updatedAt)
+      || (previous.rows.length > 0 && next.rows.length === 0
+        && ['updating', 'unavailable'].includes(syncStatus)));
+  }
+
   function countdownState(marathon, now) {
     const start = Date.parse(marathon?.startsAt);
     const end = Date.parse(marathon?.endsAt);
@@ -72,5 +138,6 @@
     return { state, opening, canRank };
   }
 
-  return { httpsUrl, buildRequest, parseRanking, countdownState, missionAvailability };
+  return { httpsUrl, buildRequest, parseRanking, fetchRanking, rankingPollDelay, shouldKeepRanking,
+    countdownState, missionAvailability };
 });

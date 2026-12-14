@@ -3,7 +3,8 @@
 
   const config = window.MARATHON_CONFIG;
   document.title = `${config.marathon.title} — Марафон кураторов`;
-  const { buildRequest, parseRanking, httpsUrl, countdownState, missionAvailability } = window.MarathonRanking;
+  const { buildRequest, parseRanking, fetchRanking, rankingPollDelay, shouldKeepRanking, httpsUrl,
+    countdownState, missionAvailability } = window.MarathonRanking;
   const preview = document.documentElement.dataset.mode === 'preview';
   const byId = id => document.getElementById(id);
   const screens = ['games', 'ranking'];
@@ -20,6 +21,7 @@
   let request;
   let pending = false;
   let poll;
+  let automaticRefresh;
   let focused = true;
   let scheduleKey;
   const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
@@ -191,20 +193,38 @@
 
   function showSelection() {
     updateSelected();
-    render(snapshots.get(selection.value));
-    status.textContent = selection.disabled ? 'Рейтинг появится после открытия первой миссии.' : '';
-    loadRanking();
+    const snapshot = snapshots.get(selection.value);
+    render(snapshot);
+    status.textContent = selection.disabled ? 'Рейтинг появится после открытия первой миссии.'
+      : snapshot ? '' : 'Загружаем рейтинг…';
+    queueAutomaticRefresh();
+  }
+
+  function queueAutomaticRefresh() {
+    clearTimeout(automaticRefresh);
+    if (canRefresh() && !selection.disabled) {
+      automaticRefresh = setTimeout(loadRanking, preview ? 0 : Math.random() * 6000);
+    }
+  }
+
+  function scheduleRankingPoll() {
+    poll = setTimeout(() => {
+      if (!canRefresh()) return;
+      loadRanking();
+      scheduleRankingPoll();
+    }, rankingPollDelay(refreshInterval));
   }
 
   function updatePolling(refreshNow = true) {
-    clearInterval(poll);
+    clearTimeout(poll);
     if (!canRefresh()) {
+      clearTimeout(automaticRefresh);
       pending = false;
       request?.controller.abort();
       return;
     }
-    if (refreshNow) loadRanking();
-    poll = setInterval(() => loadRanking(), refreshInterval);
+    if (refreshNow) queueAutomaticRefresh();
+    scheduleRankingPoll();
   }
 
   async function loadRanking() {
@@ -237,15 +257,16 @@
       status.textContent = 'Загружаем рейтинг…';
     }
     const isCurrent = () => canRefresh() && selection.value === game.key && !pending;
-    const timer = setTimeout(() => controller.abort(), 8000);
     try {
       let payload;
       if (preview) {
         payload = await window.MarathonPreview.load(game, controller.signal);
       } else {
-        const response = await fetch(url, { signal: controller.signal, credentials: 'omit', cache: 'no-store' });
-        if (!response.ok) throw new Error('Ranking request failed');
-        payload = await response.json();
+        payload = await fetchRanking(url, controller.signal);
+        if (payload?.error?.code === 'RANKING_PENDING' && !previous) {
+          if (isCurrent()) status.textContent = 'Рейтинг ещё готовится.';
+          return;
+        }
         if (payload?.error?.code === 'RATE_LIMITED') {
           if (isCurrent()) status.textContent = 'Слишком много запросов. Попробуй чуть позже.';
           return;
@@ -253,16 +274,25 @@
       }
       if (!isCurrent() || controller.signal.aborted) return;
       const snapshot = parseRanking(payload, game);
+      const syncStatus = payload.data.sync?.status;
+      if (shouldKeepRanking(previous, snapshot, syncStatus)) {
+        status.textContent = 'Обновление недоступно. Показан сохранённый рейтинг.';
+        return;
+      }
       snapshots.set(game.key, snapshot);
       render(snapshot);
-      status.textContent = snapshot.rows.length ? '' : 'Зачётных результатов пока нет.';
+      if (syncStatus === 'unavailable') {
+        status.textContent = snapshot.rows.length ? 'Обновление недоступно. Показан сохранённый рейтинг.'
+          : 'Не удалось загрузить рейтинг. Попробуй обновить.';
+      } else {
+        status.textContent = snapshot.rows.length ? '' : 'Зачётных результатов пока нет.';
+      }
     } catch {
       if (!isCurrent()) return;
       status.textContent = previous
         ? 'Обновление недоступно. Показан сохранённый рейтинг.'
         : 'Не удалось загрузить рейтинг. Попробуй обновить.';
     } finally {
-      clearTimeout(timer);
       request = null;
       rankSection.setAttribute('aria-busy', 'false');
       if (pending) {
@@ -296,7 +326,10 @@
   for (const node of document.querySelectorAll('[data-icon]')) paintIcon(node, node.dataset.icon);
   for (const button of navigation) button.addEventListener('click', () => showScreen(button.dataset.screen));
   selection.addEventListener('change', showSelection);
-  refresh.addEventListener('click', () => loadRanking());
+  refresh.addEventListener('click', () => {
+    clearTimeout(automaticRefresh);
+    loadRanking();
+  });
   document.addEventListener('visibilitychange', () => {
     tick();
     updatePolling();
