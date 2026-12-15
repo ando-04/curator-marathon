@@ -215,6 +215,7 @@ a.game-card .card-arrow { color: var(--active); }
 .medal-card.winners-summary { align-content: center; }
 .winners-toggle {
   display: block;
+  inline-size: 100%;
   margin: 10px 0;
   padding: 8px 12px;
   border: 1px solid var(--edge);

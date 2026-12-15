@@ -181,6 +181,12 @@
     return tr;
   }
 
+  function renderRankingTable(topRows) {
+    const expandedRows = winnersView?.rows;
+    byId('top-title').textContent = expandedRows ? 'Все победители' : 'Топ-10';
+    byId('ranking-rows').replaceChildren(...(expandedRows ?? topRows).map(tableRow));
+  }
+
   function render(snapshot) {
     const rows = snapshot?.rows ?? [];
     const summary = snapshot?.winners;
@@ -199,7 +205,7 @@
     } else {
       podium.replaceChildren(...rows.slice(0, 3).map(medalRow));
     }
-    byId('ranking-rows').replaceChildren(...rows.map(tableRow));
+    if (!winnersView?.rows) renderRankingTable(rows);
     byId('podium-section').hidden = !rows.length;
     byId('table-section').hidden = !rows.length;
     winnersToggle.hidden = !manyWinners;
@@ -210,15 +216,14 @@
     winnersView = null;
     winnersToggle.setAttribute('aria-expanded', 'false');
     winnersToggle.textContent = 'Показать всех победителей';
-    byId('winners-panel').hidden = true;
-    byId('winners-table').hidden = true;
-    byId('winners-rows').replaceChildren();
     byId('winners-status').textContent = '';
   }
 
   async function toggleWinners() {
     if (winnersToggle.getAttribute('aria-expanded') === 'true') {
       collapseWinners();
+      renderRankingTable(snapshots.get(selection.value)?.rows ?? []);
+      byId('table-section').scrollIntoView({ block: 'start' });
       return;
     }
     if (request || winnersLoading) return;
@@ -232,15 +237,14 @@
     winnersLoading = true;
     refresh.disabled = true;
     const status = byId('winners-status');
-    byId('winners-panel').hidden = false;
     winnersToggle.setAttribute('aria-expanded', 'true');
     winnersToggle.textContent = 'Свернуть список';
     status.textContent = 'Загружаем список победителей…';
     try {
       const rows = await fetchAllWinners(config.apiUrl, game, summary, controller.signal);
       if (winnersView !== view) return;
-      byId('winners-rows').replaceChildren(...rows.map(tableRow));
-      byId('winners-table').hidden = false;
+      view.rows = rows;
+      renderRankingTable(snapshots.get(key)?.rows ?? []);
       status.textContent = '';
     } catch (error) {
       if (winnersView !== view) return;

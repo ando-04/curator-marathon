@@ -7,11 +7,11 @@
   <meta name="referrer" content="no-referrer">
   <title>Марафон кураторов</title>
   <link rel="preload" href="assets/fonts/Villula-Regular.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="app.css?v=434cda798ca5">
+  <link rel="stylesheet" href="app.css?v=25a9dcae8ec5">
   <link id="marathon-typography" rel="stylesheet" href="assets/fonts/typography.css?v=db991facc151">
   <script defer src="config.js?v=ec91cbe1daa7"></script>
   <script defer src="ranking.js?v=cc6759b75a5a"></script>
-  <script defer src="app.js?v=a3197a58260b"></script>
+  <script defer src="app.js?v=e2e3c8c3d93b"></script>
 </head>
 <body>
   <main class="shell">
@@ -52,15 +52,9 @@
           <tbody id="ranking-rows"></tbody>
         </table>
       </section>
-      <button id="winners-toggle" class="winners-toggle" type="button" aria-controls="winners-panel"
+      <button id="winners-toggle" class="winners-toggle" type="button" aria-controls="table-section"
         aria-expanded="false" hidden>Показать всех победителей</button>
-      <section id="winners-panel" class="table-panel" aria-label="Все победители" hidden>
-        <p id="winners-status" class="status winners-status" role="status"></p>
-        <table id="winners-table" aria-label="Все победители" hidden>
-          <thead><tr><th scope="col">Место</th><th scope="col">Участник</th><th scope="col">Баллы</th></tr></thead>
-          <tbody id="winners-rows"></tbody>
-        </table>
-      </section>
+      <p id="winners-status" class="status winners-status" role="status"></p>
     </section>
   </main>
   <nav class="bottom-nav" aria-label="Разделы марафона">
