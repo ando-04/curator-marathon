@@ -3,7 +3,7 @@
 
   const config = window.MARATHON_CONFIG;
   document.title = `${config.marathon.title} — Марафон кураторов`;
-  const { buildRequest, parseRanking, fetchRanking, rankingPollDelay, shouldKeepRanking, httpsUrl,
+  const { buildRequest, parseRanking, fetchRanking, fetchAllWinners, rankingPollDelay, shouldKeepRanking, httpsUrl,
     countdownState, missionAvailability } = window.MarathonRanking;
   const preview = document.documentElement.dataset.mode === 'preview';
   const byId = id => document.getElementById(id);
@@ -13,6 +13,7 @@
   const refresh = byId('refresh');
   const status = byId('status');
   const rankSection = byId('ranking');
+  const winnersToggle = byId('winners-toggle');
   const scoreFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   const snapshots = new Map();
   const telegram = window.Telegram?.WebApp;
@@ -24,6 +25,8 @@
   let automaticRefresh;
   let focused = true;
   let scheduleKey;
+  let winnersView;
+  let winnersLoading = false;
   const medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
   const timeZone = config.marathon.timeZone;
   const openingDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone });
@@ -154,6 +157,7 @@
     }
     window.scrollTo(0, 0);
     if (name === 'ranking') showSelection();
+    else collapseWinners();
     updatePolling(false);
   }
 
@@ -179,12 +183,77 @@
 
   function render(snapshot) {
     const rows = snapshot?.rows ?? [];
+    const summary = snapshot?.winners;
+    const manyWinners = summary?.count > 10;
+    if (winnersView && (winnersView.key !== selection.value || winnersView.version !== summary?.version || !manyWinners)) {
+      collapseWinners();
+    }
     const podium = byId('podium');
-    podium.dataset.count = String(Math.min(rows.length, 3));
-    podium.replaceChildren(...rows.slice(0, 3).map(medalRow));
+    podium.dataset.count = String(manyWinners ? 1 : Math.min(rows.length, 3));
+    if (manyWinners) {
+      const card = medalRow({
+        place: 1, name: `Победителей: ${scoreFormat.format(summary.count)}`, score: summary.maxScore,
+      });
+      card.classList.add('winners-summary');
+      podium.replaceChildren(card);
+    } else {
+      podium.replaceChildren(...rows.slice(0, 3).map(medalRow));
+    }
     byId('ranking-rows').replaceChildren(...rows.map(tableRow));
     byId('podium-section').hidden = !rows.length;
     byId('table-section').hidden = !rows.length;
+    winnersToggle.hidden = !manyWinners;
+  }
+
+  function collapseWinners() {
+    winnersView?.controller?.abort();
+    winnersView = null;
+    winnersToggle.setAttribute('aria-expanded', 'false');
+    winnersToggle.textContent = 'Показать всех победителей';
+    byId('winners-panel').hidden = true;
+    byId('winners-table').hidden = true;
+    byId('winners-rows').replaceChildren();
+    byId('winners-status').textContent = '';
+  }
+
+  async function toggleWinners() {
+    if (winnersToggle.getAttribute('aria-expanded') === 'true') {
+      collapseWinners();
+      return;
+    }
+    if (request || winnersLoading) return;
+    const key = selection.value;
+    const summary = snapshots.get(key)?.winners;
+    const game = config.games.find(item => item.key === key);
+    if (!game || !(summary?.count > 10)) return;
+    const controller = new AbortController();
+    const view = { key, version: summary.version, controller };
+    winnersView = view;
+    winnersLoading = true;
+    refresh.disabled = true;
+    const status = byId('winners-status');
+    byId('winners-panel').hidden = false;
+    winnersToggle.setAttribute('aria-expanded', 'true');
+    winnersToggle.textContent = 'Свернуть список';
+    status.textContent = 'Загружаем список победителей…';
+    try {
+      const rows = await fetchAllWinners(config.apiUrl, game, summary, controller.signal);
+      if (winnersView !== view) return;
+      byId('winners-rows').replaceChildren(...rows.map(tableRow));
+      byId('winners-table').hidden = false;
+      status.textContent = '';
+    } catch (error) {
+      if (winnersView !== view) return;
+      winnersToggle.setAttribute('aria-expanded', 'false');
+      winnersToggle.textContent = 'Показать всех победителей';
+      status.textContent = error.message === 'WINNERS_CHANGED'
+        ? 'Список изменился. Обнови рейтинг и попробуй снова.'
+        : 'Не удалось загрузить список. Попробуй снова.';
+    } finally {
+      winnersLoading = false;
+      refresh.disabled = selection.disabled || !!request;
+      if (view.key !== selection.value) queueAutomaticRefresh();
+    }
   }
 
   function canRefresh() {
@@ -232,6 +301,7 @@
       if (selection.disabled) request?.controller.abort();
       return;
     }
+    if (winnersLoading) return;
     const selected = config.games.find(game => game.key === selection.value);
     const game = preview && selected ? { ...selected, maxScore: selected.maxScore ?? 30 } : selected;
     if (request) {
@@ -251,6 +321,7 @@
     const controller = new AbortController();
     request = { key: game.key, controller };
     refresh.disabled = true;
+    winnersToggle.disabled = true;
     const previous = snapshots.get(game.key);
     if (!previous) {
       rankSection.setAttribute('aria-busy', 'true');
@@ -294,6 +365,7 @@
         : 'Не удалось загрузить рейтинг. Попробуй обновить.';
     } finally {
       request = null;
+      winnersToggle.disabled = false;
       rankSection.setAttribute('aria-busy', 'false');
       if (pending) {
         pending = false;
@@ -326,6 +398,7 @@
   for (const node of document.querySelectorAll('[data-icon]')) paintIcon(node, node.dataset.icon);
   for (const button of navigation) button.addEventListener('click', () => showScreen(button.dataset.screen));
   selection.addEventListener('change', showSelection);
+  winnersToggle.addEventListener('click', toggleWinners);
   refresh.addEventListener('click', () => {
     clearTimeout(automaticRefresh);
     loadRanking();

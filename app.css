@@ -212,6 +212,18 @@ a.game-card .card-arrow { color: var(--active); }
 [data-place="2"] { --metal: var(--silver); }
 [data-place="3"] { --metal: var(--bronze); }
 .medal-card[data-place="1"] { min-height: 105px; background: var(--accent-panel); }
+.medal-card.winners-summary { align-content: center; }
+.winners-toggle {
+  display: block;
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--accent-panel);
+  color: var(--active);
+  font-weight: 700;
+}
+.winners-status { padding: 0 10px 8px; }
 .medal { color: var(--metal); font-size: 16px; line-height: 1.15; }
 .leader-name { font-size: 12px; font-weight: 500; }
 .leader-score { color: var(--metal); font-size: 19px; line-height: 1.1; font-weight: 700; }

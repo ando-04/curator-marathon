@@ -7,6 +7,7 @@
 
   const topLimit = 10;
   const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const winnersVersion = /^[A-Za-z0-9_-]{43}$/;
 
   function httpsUrl(value) {
     if (typeof value !== 'string' || /[\s\\]/.test(value)) return null;
@@ -45,7 +46,41 @@
       return { place: entry.rank, name: entry.participantName, score: entry.gameScore };
     });
     const updatedAt = Date.parse(data.sync?.lastSuccessAt);
-    return { rows, updatedAt: Number.isFinite(updatedAt) ? updatedAt : null };
+    const snapshot = { rows, updatedAt: Number.isFinite(updatedAt) ? updatedAt : null };
+    if (data.winnerCount !== undefined) {
+      if (!Number.isSafeInteger(data.winnerCount) || data.winnerCount < 0 || data.winnerCount > data.totalParticipants
+          || (data.winnerCount > topLimit && !winnersVersion.test(data.winnersVersion ?? ''))) {
+        throw new Error('Invalid winners summary');
+      }
+      snapshot.winners = { count: data.winnerCount, version: data.winnersVersion, maxScore: data.maxScore };
+    }
+    return snapshot;
+  }
+
+  async function fetchAllWinners(apiUrl, game, summary, signal, request = fetchRanking) {
+    const url = buildRequest(apiUrl, game);
+    if (!url || !winnersVersion.test(summary?.version ?? '')) throw new Error('Invalid winners request');
+    url.searchParams.set('action', 'winners');
+    url.searchParams.delete('limit');
+    url.searchParams.set('version', summary.version);
+    const rows = [];
+    for (let page = 1; page <= 1000; page++) {
+      if (signal.aborted) throw signal.reason;
+      url.searchParams.set('page', String(page));
+      const payload = await request(url, signal);
+      if (payload?.error?.code === 'WINNERS_CHANGED') throw new Error('WINNERS_CHANGED');
+      const data = payload?.data;
+      if (payload?.ok !== true || data?.courseId !== game.courseId || data?.version !== summary.version
+          || data?.page !== page || data?.winnerCount !== summary.count || data?.maxScore !== game.maxScore
+          || !Array.isArray(data?.names) || !data.names.length || rows.length + data.names.length > summary.count
+          || !data.names.every(name => typeof name === 'string' && name.trim())) {
+        throw new Error('Invalid winners page');
+      }
+      rows.push(...data.names.map(name => ({ place: 1, name, score: data.maxScore })));
+      if (data.nextPage === null && rows.length === summary.count) return rows;
+      if (data.nextPage !== page + 1 || rows.length === summary.count) throw new Error('Invalid winners pagination');
+    }
+    throw new Error('Winners page limit');
   }
 
   function retryPause(delay, signal) {
@@ -138,6 +173,6 @@
     return { state, opening, canRank };
   }
 
-  return { httpsUrl, buildRequest, parseRanking, fetchRanking, rankingPollDelay, shouldKeepRanking,
+  return { httpsUrl, buildRequest, parseRanking, fetchRanking, fetchAllWinners, rankingPollDelay, shouldKeepRanking,
     countdownState, missionAvailability };
 });
